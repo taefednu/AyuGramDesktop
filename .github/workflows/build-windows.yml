@@ -114,6 +114,10 @@ jobs:
       # Leaves time to save progress before GitHub's six hour job limit.
       - name: Build libraries
         timeout-minutes: 290
+        env:
+          # dump_syms needs ATL, which the runner's 14.44 toolset lacks.
+          # It only prepares crash report symbols, and those are off.
+          SKIP_DUMPSYMS: '1'
         run: call %TBUILD%\%REPO_DIR%\Telegram\build\prepare\win.bat silent
 
       - name: Drop files the build does not need
