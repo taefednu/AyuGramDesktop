@@ -1,0 +1,179 @@
+# Personal Windows x64 Release build of AyuGram Desktop.
+# Based on telegramdesktop/tdesktop .github/workflows/win.yml (GPL-3.0).
+#
+# Libraries take hours on the first run. Finished ones are cached even if the run
+# fails or runs out of time, so running it again continues from where it stopped.
+name: Build Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      only_libs:
+        description: Only prepare libraries, do not build the client
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_INCREMENTAL: "0"
+  REPO_DIR: AyuGramDesktop
+
+defaults:
+  run:
+    shell: cmd
+
+jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 355
+    steps:
+      - name: Free disk space
+        shell: pwsh
+        run: |
+          $before = (Get-PSDrive C).Free / 1GB
+          Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
+          Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "C:\ProgramData\DockerDesktop", "C:\Program Files\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\MySQL", "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\selenium", "C:\SeleniumWebDrivers", "C:\Program Files\R" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_* -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host ('{0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
+          exit 0
+
+      - name: Prepare directories
+        run: |
+          mkdir %USERPROFILE%\TBuild\Libraries\win64
+          mklink /d %GITHUB_WORKSPACE%\TBuild %USERPROFILE%\TBuild
+          echo TBUILD=%GITHUB_WORKSPACE%\TBuild>>%GITHUB_ENV%
+          echo LIBS=%GITHUB_WORKSPACE%\TBuild\Libraries\win64>>%GITHUB_ENV%
+
+      - name: Clone
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+          path: TBuild/${{ env.REPO_DIR }}
+
+      - name: Read SDK version and cache key
+        shell: bash
+        run: |
+          SRC="$TBUILD/$REPO_DIR"
+          SDK="$(sed -nE 's/.*\*\*([0-9.]+)\*\* SDK version.*/\1/p' "$SRC/docs/building-win.md")"
+          [ -n "$SDK" ] || { echo "SDK version not found in docs/building-win.md"; exit 1; }
+          HASH="$( { cat "$SRC/Telegram/build/prepare/prepare.py"; echo "$SDK"; } | sha256sum | cut -c1-16)"
+          echo "SDK=$SDK" >> "$GITHUB_ENV"
+          echo "LIBS_HASH=$HASH" >> "$GITHUB_ENV"
+          git config --global user.email "build@example.com"
+          git config --global user.name "Build"
+
+      - name: Visual Studio environment
+        uses: Eden-CI/msvc-dev-cmd@1bd71f95d6f3d1b2b3395b335cc63bcdc90cf223
+        with:
+          arch: x64
+          sdk: ${{ env.SDK }}
+          toolset: "14.44"
+
+      - name: NuGet source
+        run: |
+          nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+          nuget sources Add -Source https://api.nuget.org/v3/index.json & exit /b 0
+
+      - name: Restore tools
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: tools-${{ env.LIBS_HASH }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            tools-${{ env.LIBS_HASH }}-
+            tools-
+
+      - name: Restore libraries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LIBS }}
+          key: libs-${{ env.LIBS_HASH }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            libs-${{ env.LIBS_HASH }}-
+            libs-
+
+      - name: Remember restored state
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/state.sh" <<'SH'
+          for d in "$TBUILD/ThirdParty/cache_keys" "$LIBS/cache_keys"; do
+            if [ -d "$d" ]; then (cd "$d" && find . -type f -exec sha256sum {} + | sort); fi
+            echo "--"
+          done | sha256sum | cut -d' ' -f1
+          SH
+          echo "STATE_BEFORE=$(bash "$RUNNER_TEMP/state.sh")" >> "$GITHUB_ENV"
+
+      # Leaves time to save progress before GitHub's six hour job limit.
+      - name: Build libraries
+        timeout-minutes: 290
+        run: call %TBUILD%\%REPO_DIR%\Telegram\build\prepare\win.bat silent
+
+      - name: Drop files the build does not need
+        id: prune
+        if: always() && env.STATE_BEFORE != ''
+        shell: bash
+        run: |
+          bash "$TBUILD/$REPO_DIR/.github/scripts/prune-libs.sh" "$LIBS" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*'
+          STATE_AFTER="$(bash "$RUNNER_TEMP/state.sh")"
+          if [ "$STATE_AFTER" != "$STATE_BEFORE" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+          ls "$LIBS/cache_keys" "$TBUILD/ThirdParty/cache_keys" || true
+
+      - name: Save tools
+        if: always() && steps.prune.outputs.changed == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: tools-${{ env.LIBS_HASH }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save libraries
+        if: always() && steps.prune.outputs.changed == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LIBS }}
+          key: libs-${{ env.LIBS_HASH }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # The id and hash are the ones AyuGram's docs/building-win.md tells builders
+      # to use. Set the TG_API_ID and TG_API_HASH secrets to use your own.
+      - name: Configure
+        if: ${{ !inputs.only_libs }}
+        env:
+          API_ID: ${{ secrets.TG_API_ID || '2040' }}
+          API_HASH: ${{ secrets.TG_API_HASH || 'b18441a1ff607e10a989891a5462e627' }}
+        run: |
+          cd /d %TBUILD%\%REPO_DIR%\Telegram
+          call configure.bat -G "Ninja Multi-Config" ^
+            -D TDESKTOP_API_ID=%API_ID% ^
+            -D TDESKTOP_API_HASH=%API_HASH% ^
+            -D CMAKE_CONFIGURATION_TYPES=Release ^
+            -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= ^
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
+            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+
+      - name: Build AyuGram
+        if: ${{ !inputs.only_libs }}
+        run: cmake --build %TBUILD%\%REPO_DIR%\out --config Release --target Telegram --parallel
+
+      - name: Collect result
+        if: ${{ !inputs.only_libs }}
+        shell: bash
+        run: |
+          mkdir -p artifact
+          cp "$TBUILD/$REPO_DIR/out/Release/AyuGram.exe" artifact/
+          cd artifact && sha256sum AyuGram.exe | tee SHA256.txt
+
+      - name: Upload result
+        if: ${{ !inputs.only_libs }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: AyuGram-custom-x64
+          path: artifact/
+          if-no-files-found: error
+          retention-days: 7
