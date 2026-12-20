@@ -107,6 +107,28 @@ constexpr auto kTranscribeHighlightOpacity = 0.25;
 		: TextSelection();
 }
 
+void AppendTranscriptTranslation(
+		TextWithEntities &text,
+		const Api::Transcribes::Translation &translation) {
+	const auto link = [](const QString &label) {
+		return Ui::Text::Link(label, 1);
+	};
+	if (translation.loading) {
+		text.append('\n').append(
+			tr::italic(tr::lng_contacts_loading(tr::now)));
+	} else if (translation.failed) {
+		text.append('\n').append(
+			tr::italic(tr::lng_translate_box_error(tr::now))
+		).append(' ').append(link(tr::lng_context_translate(tr::now)));
+	} else if (translation.shown && !translation.text.isEmpty()) {
+		text.append(u"\n\n"_q).append(
+			translation.text
+		).append('\n').append(link(tr::lng_translate_menu_hide(tr::now)));
+	} else {
+		text.append('\n').append(link(tr::lng_context_translate(tr::now)));
+	}
+}
+
 [[nodiscard]] QRect TTLRectFromInner(const QRect &inner) {
 	return QRect(
 		rect::right(inner)
@@ -545,6 +567,11 @@ QSize Document::countOptimalSize() {
 					pending
 						? Ui::Text::LottieEmoji(descriptor)
 						: TextWithEntities());
+			const auto translatable = !text.empty()
+				&& transcribes->canTranslate(_realParent);
+			if (translatable) {
+				AppendTranscriptTranslation(text, entry.translation);
+			}
 			voice->transcribe->setOpened(
 				!text.empty(),
 				creating ? Fn<void()>() : update);
@@ -562,6 +589,20 @@ QSize Document::countOptimalSize() {
 					pending
 						? Ui::Text::LottieEmojiContext(std::move(descriptor))
 						: Ui::Text::MarkedContext());
+				if (translatable && voice->transcribeText.hasLinks()) {
+					if (!voice->translateLink) {
+						const auto id = _realParent->fullId();
+						voice->translateLink = std::make_shared<
+							LambdaClickHandler
+						>(crl::guard(session, [=] {
+							const auto item = session->data().message(id);
+							if (item) {
+								transcribes->toggleTranslation(item);
+							}
+						}));
+					}
+					voice->transcribeText.setLink(1, voice->translateLink);
+				}
 				hasTranscribe = true;
 				if (const auto skipBlockWidth = _parent->hasVisibleText()
 					? 0

@@ -21,6 +21,10 @@ class Transcriber;
 enum class TranscriptionResult : uchar;
 } // namespace Speech
 
+namespace Ui {
+class TranslateProvider;
+} // namespace Ui
+
 namespace Api {
 
 struct SummaryEntry {
@@ -43,8 +47,15 @@ public:
 		int startMs = 0;
 		int endMs = 0;
 	};
+	struct Translation {
+		QString text;
+		bool shown = false;
+		bool loading = false;
+		bool failed = false;
+	};
 	struct Entry {
 		QString result;
+		Translation translation;
 		std::vector<Unit> units;
 		uint64 transcriptionId = 0;
 		bool shown = false;
@@ -61,6 +72,9 @@ public:
 	void toggle(not_null<HistoryItem*> item);
 	[[nodiscard]] const Entry &entry(not_null<HistoryItem*> item) const;
 	[[nodiscard]] bool onDevice(not_null<HistoryItem*> item) const;
+
+	[[nodiscard]] bool canTranslate(not_null<HistoryItem*> item) const;
+	void toggleTranslation(not_null<HistoryItem*> item);
 
 	void toggleSummary(not_null<HistoryItem*> item);
 	[[nodiscard]] const SummaryEntry &summary(
@@ -85,6 +99,7 @@ private:
 	void setOnDevice(bool onDevice);
 	void forget(FullMsgId id);
 	void requestResize(FullMsgId id);
+	void clearTranslation(FullMsgId id);
 	void summarize(not_null<HistoryItem*> item);
 
 	const not_null<Main::Session*> _session;
@@ -96,6 +111,9 @@ private:
 
 	base::flat_map<FullMsgId, Entry> _map;
 	base::flat_map<uint64, FullMsgId> _ids;
+	base::flat_map<
+		FullMsgId,
+		std::unique_ptr<Ui::TranslateProvider>> _translators;
 	std::unique_ptr<Speech::Transcriber> _local;
 	FullMsgId _localId;
 	bool _onDevice = false;

@@ -9,6 +9,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
+#include "boxes/translate_box.h"
+#include "core/application.h"
+#include "core/core_settings.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
 #include "data/data_peer.h"
@@ -17,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
+#include "lang/translate_provider.h"
 #include "main/main_account.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
@@ -24,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_dictation.h"
 #include "speech/speech_settings.h"
 #include "speech/speech_transcriber.h"
+#include "spellcheck/platform/platform_language.h"
 #include "spellcheck/spellcheck_types.h"
 #include "ui/layers/generic_box.h"
 #include "window/window_session_controller.h"
@@ -230,6 +235,9 @@ void Transcribes::apply(const MTPDupdateTranscribedAudio &update) {
 		return;
 	}
 	const auto text = qs(update.vtext());
+	if (j->second.result != text) {
+		clearTranslation(i->second);
+	}
 	j->second.result = text;
 	j->second.pending = update.is_pending();
 	if (const auto item = _session->data().message(i->second)) {
@@ -387,6 +395,7 @@ void Transcribes::setOnDevice(bool onDevice) {
 }
 
 void Transcribes::forget(FullMsgId id) {
+	_translators.remove(id);
 	const auto entry = _map.take(id);
 	if (!entry) {
 		return;
@@ -406,6 +415,76 @@ void Transcribes::requestResize(FullMsgId id) {
 	if (const auto item = _session->data().message(id)) {
 		_session->data().requestItemResize(item);
 	}
+}
+
+void Transcribes::clearTranslation(FullMsgId id) {
+	_translators.remove(id);
+	const auto i = _map.find(id);
+	if (i != _map.end()) {
+		i->second.translation = Translation();
+	}
+}
+
+bool Transcribes::canTranslate(not_null<HistoryItem*> item) const {
+	const auto &entry = this->entry(item);
+	if (!entry.shown
+		|| entry.requestId
+		|| entry.pending
+		|| entry.failed
+		|| entry.toolong
+		|| !ranges::any_of(entry.result, [](QChar ch) {
+			return ch.isLetter();
+		})) {
+		return false;
+	}
+	// Unlike Ui::SkipTranslate this ignores the "Show Translate Button"
+	// setting, which is only about the messages context menu.
+	const auto language = Platform::Language::Recognize(entry.result);
+	const auto skip = Core::App().settings().skipTranslationLanguages();
+	return !language.known() || !ranges::contains(skip, language);
+}
+
+void Transcribes::toggleTranslation(not_null<HistoryItem*> item) {
+	const auto id = item->fullId();
+	const auto i = _map.find(id);
+	if (i == _map.end() || i->second.translation.loading) {
+		return;
+	}
+	auto &translation = i->second.translation;
+	if (!translation.text.isEmpty()) {
+		translation.shown = !translation.shown;
+		_session->data().requestItemResize(item);
+		return;
+	} else if (!canTranslate(item)) {
+		return;
+	}
+	const auto text = i->second.result;
+	const auto to = Ui::ChooseTranslateTo(
+		Platform::Language::Recognize(text));
+	translation = Translation{ .shown = true, .loading = true };
+	_session->data().requestItemResize(item);
+
+	// The provider is kept until the next request or until the entry is
+	// forgotten, so it is never destroyed from its own callback.
+	auto &provider = _translators[id];
+	provider = Ui::CreateTranslateProvider(_session);
+	provider->request({
+		.peerId = uint64(item->history()->peer->id.value),
+		.text = { text },
+	}, to, [=](Ui::TranslateProviderResult result) {
+		const auto i = _map.find(id);
+		if (i == _map.end()) {
+			return;
+		}
+		auto &translation = i->second.translation;
+		translation.loading = false;
+		translation.text = (result.text
+			&& result.error == Ui::TranslateProviderError::None)
+			? result.text->text.trimmed()
+			: QString();
+		translation.failed = translation.text.isEmpty();
+		requestResize(id);
+	});
 }
 
 void Transcribes::summarize(not_null<HistoryItem*> item) {

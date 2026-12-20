@@ -1664,6 +1664,7 @@ HistoryDocumentVoice &HistoryDocumentVoice::operator=(
 	lastDurationMs = base::take(other.lastDurationMs);
 	transcribe = std::move(other.transcribe);
 	transcribeText = std::move(other.transcribeText);
+	translateLink = std::move(other.translateLink);
 	round = std::move(other.round);
 	once = std::move(other.once);
 	_seeking = base::take(other._seeking);

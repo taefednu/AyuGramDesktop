@@ -1039,6 +1039,7 @@ public:
 
 	std::unique_ptr<HistoryView::TranscribeButton> transcribe;
 	Ui::Text::String transcribeText;
+	ClickHandlerPtr translateLink;
 	std::unique_ptr<Media::Player::RoundPainter> round;
 
 	mutable std::unique_ptr<Ui::VoiceOnceParticles> once;
