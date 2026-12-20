@@ -580,6 +580,10 @@ bool AddForwardSelectedAction(
 			ExtractIdsList(request.selectedItems),
 			callback);
 	}, &st::menuIconForward);
+	Ayu::Tasks::AddTaskAction(
+		menu,
+		&list->session(),
+		ExtractIdsList(request.selectedItems));
 	return true;
 }
 
@@ -1406,7 +1410,9 @@ void AddMessageActions(
 		AyuUi::AddUserMessagesAction(menu, request.item);
 		AyuUi::AddRepeatMessageAction(menu, request.item, context);
 		AyuUi::AddMessageDetailsAction(menu, request.item);
-		Ayu::Tasks::AddTaskAction(menu, request.item);
+		if (request.selectedItems.empty()) {
+			Ayu::Tasks::AddTaskAction(menu, request.item);
+		}
 	}
 
 	AddPostLinkAction(menu, request, list);

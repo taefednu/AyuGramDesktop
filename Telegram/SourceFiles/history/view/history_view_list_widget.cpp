@@ -6083,14 +6083,23 @@ std::unique_ptr<QMimeData> ListWidget::prepareDrag() {
 		pressedView,
 		_pressItemExact ? _pressItemExact : pressedItem,
 		_pressState);
-	if (_dragWholeMessage
-		&& pressedView
-		&& !(uponSelected && hasSelectedItems())) {
-		if (hasCopyRestriction(pressedItem) || !pressedItem->allowsForward()) {
+	if (_dragWholeMessage && pressedView) {
+		auto ids = MessageIdsList();
+		if (uponSelected && hasSelectedItems()) {
+			const auto canForward = ranges::all_of(
+				_selected,
+				[](const auto &entry) { return entry.second.canForward; });
+			if (canForward && !hasCopyRestrictionForSelected()) {
+				ids = collectSelectedIds();
+			}
+		} else if (!hasCopyRestriction(pressedItem)
+			&& pressedItem->allowsForward()) {
+			ids = session().data().itemOrItsGroup(pressedItem);
+		}
+		if (ids.empty()) {
 			return nullptr;
 		}
-		session().data().setMimeForwardIds(
-			session().data().itemOrItsGroup(pressedItem));
+		session().data().setMimeForwardIds(std::move(ids));
 		auto result = std::make_unique<QMimeData>();
 		result->setData(u"application/x-td-forward"_q, "1");
 		return result;

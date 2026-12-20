@@ -2477,15 +2477,22 @@ std::unique_ptr<QMimeData> HistoryInner::prepareDrag() {
 			uponSelected = isPressInSelectedText(pressedView, dragState);
 		}
 	}
-	if (_dragWholeMessage
-		&& pressedView
-		&& !(uponSelected && hasSelectedItems())) {
-		if (hasCopyRestriction(_mouseActionItem)
-			|| !_mouseActionItem->allowsForward()) {
+	if (_dragWholeMessage && pressedView) {
+		auto ids = MessageIdsList();
+		if (uponSelected && hasSelectedItems()) {
+			const auto state = getSelectionState();
+			if (!hasCopyRestrictionForSelected()
+				&& state.count == state.canForwardCount) {
+				ids = getSelectedForwardItems();
+			}
+		} else if (!hasCopyRestriction(_mouseActionItem)
+			&& _mouseActionItem->allowsForward()) {
+			ids = session().data().itemOrItsGroup(_mouseActionItem);
+		}
+		if (ids.empty()) {
 			return nullptr;
 		}
-		session().data().setMimeForwardIds(
-			session().data().itemOrItsGroup(_mouseActionItem));
+		session().data().setMimeForwardIds(std::move(ids));
 		auto result = std::make_unique<QMimeData>();
 		result->setData(u"application/x-td-forward"_q, "1");
 		return result;
@@ -3613,6 +3620,10 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				_menu->addAction(tr::lng_context_forward_selected(tr::now), [=] {
 					_widget->forwardSelected();
 				}, &st::menuIconForward);
+				Ayu::Tasks::AddTaskAction(
+					_menu,
+					&session(),
+					getSelectedForwardItems());
 			}
 			if (selectedState.count > 0 && selectedState.canDeleteCount == selectedState.count) {
 				_menu->addAction(tr::lng_context_delete_selected(tr::now), [=] {
@@ -3927,6 +3938,10 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				_menu->addAction(tr::lng_context_forward_selected(tr::now), [=] {
 					_widget->forwardSelected();
 				}, &st::menuIconForward);
+				Ayu::Tasks::AddTaskAction(
+					_menu,
+					&session(),
+					getSelectedForwardItems());
 			}
 			if (selectedState.count > 0 && selectedState.count == selectedState.canDeleteCount) {
 				_menu->addAction(tr::lng_context_delete_selected(tr::now), [=] {

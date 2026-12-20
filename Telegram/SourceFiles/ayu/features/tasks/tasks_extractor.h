@@ -19,18 +19,23 @@ enum class ExtractError {
 	Other,
 };
 
+struct Message {
+	QString text;
+	TimeId sent = 0;
+	bool mine = false;
+};
+
 struct Extracted {
 	QString title;
 	TimeId due = 0; // Zero if the message has no usable date.
 	ExtractError error = ExtractError::None;
 };
 
-// Asks Claude Sonnet for a task title and a due date.
+// Asks Claude Sonnet for one task title and a due date.
 // The callback is always called once, on the main thread.
 void Extract(
 	const QString &key,
-	const QString &text,
-	TimeId sent,
+	const std::vector<Message> &messages,
 	Fn<void(Extracted)> done);
 
 } // namespace Ayu::Tasks

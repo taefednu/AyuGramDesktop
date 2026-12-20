@@ -6,9 +6,15 @@
 // Copyright @Radolyn, 2026
 #pragma once
 
+#include "data/data_types.h"
+
 class HistoryItem;
 class QMimeData;
 class QWidget;
+
+namespace Main {
+class Session;
+} // namespace Main
 
 namespace Ui {
 class PopupMenu;
@@ -28,5 +34,9 @@ namespace Ayu::Tasks {
 	const QMimeData *data);
 
 void AddTaskAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item);
+void AddTaskAction(
+	not_null<Ui::PopupMenu*> menu,
+	not_null<Main::Session*> session,
+	MessageIdsList ids);
 
 } // namespace Ayu::Tasks

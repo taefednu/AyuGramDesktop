@@ -52,7 +52,7 @@ struct Source {
 	QString text;
 	QString chat;
 	QString link;
-	TimeId sent = 0;
+	std::vector<Message> messages;
 };
 
 class DropZone final : public Ui::RpWidget {
@@ -158,8 +158,12 @@ private:
 		const auto text = TextOf(item);
 		if (!text.isEmpty()) {
 			texts.push_back(text);
+			result.messages.push_back({
+				.text = text,
+				.sent = item->date(),
+				.mine = item->out(),
+			});
 		}
-		result.sent = std::max(result.sent, item->date());
 		if (!found) {
 			found = true;
 			result.chat = item->history()->peer->name();
@@ -381,10 +385,12 @@ void Analyze(
 		not_null<Window::SessionController*> controller,
 		Source source,
 		const QString &key) {
-	controller->showToast(u"Разбираю сообщение…"_q);
+	controller->showToast((source.messages.size() > 1)
+		? u"Разбираю сообщения…"_q
+		: u"Разбираю сообщение…"_q);
 
 	const auto weak = base::make_weak(controller);
-	Extract(key, source.text, source.sent, [=](Extracted result) {
+	Extract(key, source.messages, [=](Extracted result) {
 		const auto strong = weak.get();
 		if (!strong) {
 			return;
@@ -407,7 +413,7 @@ void Analyze(
 				? ErrorText(result.error)
 				: result.due
 				? QString()
-				: u"Срока в сообщении нет, поставил завтра на 10:00."_q));
+				: u"Срока в тексте нет, поставил завтра на 10:00."_q));
 	});
 }
 
@@ -489,12 +495,19 @@ void AddTaskAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 		return;
 	}
 	const auto session = &item->history()->session();
-	const auto itemId = item->fullId();
+	AddTaskAction(menu, session, session->data().itemOrItsGroup(item));
+}
+
+void AddTaskAction(
+		not_null<Ui::PopupMenu*> menu,
+		not_null<Main::Session*> session,
+		MessageIdsList ids) {
+	if (ids.empty()) {
+		return;
+	}
 	menu->addAction(u"В задачи"_q, [=] {
-		const auto item = session->data().message(itemId);
-		const auto controller = session->tryResolveWindow();
-		if (item && controller) {
-			Start(controller, session->data().itemOrItsGroup(item));
+		if (const auto controller = session->tryResolveWindow()) {
+			Start(controller, ids);
 		}
 	}, &st::menuIconSchedule);
 }
