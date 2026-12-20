@@ -262,6 +262,12 @@ set(ayugram_files
         ayu/features/forward/ayu_forward_rich.h
         ayu/features/forward/ayu_sync.cpp
         ayu/features/forward/ayu_sync.h
+        ayu/features/tasks/tasks.cpp
+        ayu/features/tasks/tasks.h
+        ayu/features/tasks/tasks_extractor.cpp
+        ayu/features/tasks/tasks_extractor.h
+        ayu/features/tasks/tasks_key.cpp
+        ayu/features/tasks/tasks_key.h
         ayu/features/translator/ayu_translator.cpp
         ayu/features/translator/ayu_translator.h
         ayu/features/translator/ayu_translate_provider.cpp

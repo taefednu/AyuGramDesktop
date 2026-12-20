@@ -64,6 +64,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <kurlmimedata.h>
 
 // AyuGram includes
+#include "ayu/features/tasks/tasks.h"
 #include "ayu/ui/ayu_logo.h"
 
 
@@ -1320,6 +1321,10 @@ void MainWindow::launchDrag(
 	// We must not delete this at the end of this function, as this breaks DnD on Linux
 	auto drag = new QDrag(this);
 	KUrlMimeData::exportUrlsToPortal(data.get());
+	const auto finishTasks = Ayu::Tasks::ShowDropZone(
+		_body.data(),
+		sessionController(),
+		data.get());
 	drag->setMimeData(data.release());
 	if (!pixmap.isNull()) {
 		drag->setPixmap(std::move(pixmap));
@@ -1329,6 +1334,9 @@ void MainWindow::launchDrag(
 	// We don't receive mouseReleaseEvent when drag is finished.
 	ClickHandler::unpressed();
 	callback();
+	if (finishTasks) {
+		finishTasks();
+	}
 }
 
 MainWindow::~MainWindow() {

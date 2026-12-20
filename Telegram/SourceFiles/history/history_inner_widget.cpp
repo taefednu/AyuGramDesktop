@@ -147,6 +147,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/features/filters/filters_cache_controller.h"
+#include "ayu/features/tasks/tasks.h"
 #include "ayu/ui/context_menu/context_menu.h"
 #include "ayu/ui/settings/filters/edit_filter.h"
 #include "ayu/utils/telegram_helpers.h"
@@ -2360,8 +2361,16 @@ void HistoryInner::mouseActionStart(
 		Ui::MarkInactivePress(_controller->widget(), false);
 	}
 
+	// Alt + drag takes the whole message, wherever it was grabbed.
+	_dragWholeMessage = base::IsAltPressed()
+		&& !_pressWasInactive
+		&& Element::Hovered()
+		&& (Element::Hovered() == mouseActionView);
+
 	const auto pressed = ClickHandler::getPressed();
-	if (pressed
+	if (_dragWholeMessage) {
+		_mouseAction = MouseAction::PrepareDrag;
+	} else if (pressed
 		&& (!Element::Hovered()
 			|| !Element::Hovered()->allowTextSelectionByHandler(
 				pressed,
@@ -2467,6 +2476,19 @@ std::unique_ptr<QMimeData> HistoryInner::prepareDrag() {
 			auto dragState = pressedView->textState(_dragStartPosition, request);
 			uponSelected = isPressInSelectedText(pressedView, dragState);
 		}
+	}
+	if (_dragWholeMessage
+		&& pressedView
+		&& !(uponSelected && hasSelectedItems())) {
+		if (hasCopyRestriction(_mouseActionItem)
+			|| !_mouseActionItem->allowsForward()) {
+			return nullptr;
+		}
+		session().data().setMimeForwardIds(
+			session().data().itemOrItsGroup(_mouseActionItem));
+		auto result = std::make_unique<QMimeData>();
+		result->setData(u"application/x-td-forward"_q, "1");
+		return result;
 	}
 	if (uponSelected && hasCopyRestrictionForSelected()) {
 		return nullptr;
@@ -3222,6 +3244,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		AyuUi::AddUserMessagesAction(_menu, item);
 		AyuUi::AddRepeatMessageAction(_menu, item, HistoryView::Context::History);
 		AyuUi::AddMessageDetailsAction(_menu, item);
+		Ayu::Tasks::AddTaskAction(_menu, item);
 	};
 	const auto addPhotoActions = [&](not_null<PhotoData*> photo, HistoryItem *item) {
 		const auto media = photo->activeMediaView();

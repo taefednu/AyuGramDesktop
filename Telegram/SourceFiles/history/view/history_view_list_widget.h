@@ -1114,6 +1114,7 @@ private:
 	CursorState _mouseCursorState = CursorState();
 	TextState _mouseTextAnchor;
 	bool _pressWasInactive = false;
+	bool _dragWholeMessage = false;
 	FullMsgId _overSenderUserpicItemId;
 	bool _mouseActive = false;
 

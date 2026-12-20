@@ -5478,8 +5478,16 @@ void ListWidget::mouseActionStart(
 		Ui::MarkInactivePress(window(), false);
 	}
 
+	// Alt + drag takes the whole message, wherever it was grabbed.
+	_dragWholeMessage = base::IsAltPressed()
+		&& !_pressWasInactive
+		&& _overElement
+		&& (_overState.pointState != PointState::Outside);
+
 	const auto pressed = ClickHandler::getPressed();
-	if (pressed
+	if (_dragWholeMessage) {
+		_mouseAction = MouseAction::PrepareDrag;
+	} else if (pressed
 		&& (!_overElement
 			|| _overState.pointState == PointState::Outside
 			|| !_overElement->allowTextSelectionByHandler(
@@ -6075,6 +6083,18 @@ std::unique_ptr<QMimeData> ListWidget::prepareDrag() {
 		pressedView,
 		_pressItemExact ? _pressItemExact : pressedItem,
 		_pressState);
+	if (_dragWholeMessage
+		&& pressedView
+		&& !(uponSelected && hasSelectedItems())) {
+		if (hasCopyRestriction(pressedItem) || !pressedItem->allowsForward()) {
+			return nullptr;
+		}
+		session().data().setMimeForwardIds(
+			session().data().itemOrItsGroup(pressedItem));
+		auto result = std::make_unique<QMimeData>();
+		result->setData(u"application/x-td-forward"_q, "1");
+		return result;
+	}
 	if (uponSelected && hasCopyRestrictionForSelected()) {
 		return nullptr;
 	}
