@@ -15,6 +15,8 @@ on:
 
 permissions:
   contents: read
+  # Lets the job drop its older build-tree caches, so they do not push the libraries out.
+  actions: write
 
 concurrency:
   group: build-windows-${{ github.ref }}
@@ -153,9 +155,47 @@ jobs:
           path: ${{ env.LIBS }}
           key: libs-${{ env.LIBS_HASH }}-${{ github.run_id }}-${{ github.run_attempt }}
 
+      # The build tree of the last run, so only changed sources compile again.
+      - name: Restore build tree
+        if: ${{ !inputs.only_libs }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.TBUILD }}\${{ env.REPO_DIR }}\out
+          key: out-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            out-${{ github.ref_name }}-
+
+      # Ninja compares timestamps, and a fresh checkout makes every source new.
+      # Sources get an old timestamp, then the ones changed since the commit the
+      # build tree was made from get the current time.
+      - name: Mark changed sources
+        if: ${{ !inputs.only_libs }}
+        shell: bash
+        run: |
+          SRC="$TBUILD/$REPO_DIR"
+          OUT="$SRC/out"
+          OLD="$(cat "$OUT/.built_sha" 2>/dev/null || true)"
+          find "$SRC" -path "$OUT" -prune -o -name .git -prune -o -type f -print0 | xargs -0 touch -c -d '2000-01-01 00:00:00'
+          if [ ! -d "$OUT" ]; then echo "No build tree, full build."; exit 0; fi
+          if [ -z "$OLD" ]; then echo "Build tree has no commit mark, full build."; rm -rf "$OUT"; exit 0; fi
+          if [ "$OLD" = "$GITHUB_SHA" ]; then echo "Same commit, nothing changed."; exit 0; fi
+          if ! git -C "$SRC" fetch --quiet --depth=1 origin "$OLD"; then
+            echo "Cannot fetch $OLD, full build."; rm -rf "$OUT"; exit 0
+          fi
+          git -C "$SRC" diff --name-only "$OLD" "$GITHUB_SHA" > "$RUNNER_TEMP/changed.txt"
+          echo "Changed since $OLD:"; cat "$RUNNER_TEMP/changed.txt"
+          while IFS= read -r f; do
+            if [ -d "$SRC/$f" ]; then
+              find "$SRC/$f" -name .git -prune -o -type f -print0 | xargs -0 touch -c
+            elif [ -e "$SRC/$f" ]; then
+              touch -c "$SRC/$f"
+            fi
+          done < "$RUNNER_TEMP/changed.txt"
+
       # The id and hash are the ones AyuGram's docs/building-win.md tells builders
       # to use. Set the TG_API_ID and TG_API_HASH secrets to use your own.
       - name: Configure
+        id: configure
         if: ${{ !inputs.only_libs }}
         env:
           API_ID: ${{ secrets.TG_API_ID || '2040' }}
@@ -171,8 +211,45 @@ jobs:
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
 
       - name: Build AyuGram
+        id: build
         if: ${{ !inputs.only_libs }}
         run: cmake --build %TBUILD%\%REPO_DIR%\out --config Release --target Telegram --parallel
+
+      # A tree that built fully matches this commit. After a failed build the
+      # old mark stays, so the next run still recompiles everything changed since.
+      - name: Mark build tree
+        if: always() && steps.configure.outcome == 'success'
+        shell: bash
+        run: |
+          OUT="$TBUILD/$REPO_DIR/out"
+          if [ "${{ steps.build.outcome }}" = "success" ] || [ ! -f "$OUT/.built_sha" ]; then
+            echo "$GITHUB_SHA" > "$OUT/.built_sha"
+          fi
+          cat "$OUT/.built_sha"
+
+      - name: Save build tree
+        if: always() && steps.configure.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.TBUILD }}\${{ env.REPO_DIR }}\out
+          key: out-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Drop older build trees
+        if: always() && steps.configure.outcome == 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: out-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          PREFIX: out-${{ github.ref_name }}-
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100&key=$PREFIX" --jq '.actions_caches[] | "\(.id) \(.key) \(.size_in_bytes)"' | while read -r id key size; do
+            if [ "$key" != "$KEEP" ]; then
+              echo "Deleting $key ($size bytes)"; gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" || true
+            else
+              echo "Keeping $key ($size bytes)"
+            fi
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/cache/usage" || true
 
       - name: Show free disk space
         if: always()
