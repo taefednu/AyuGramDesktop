@@ -3622,7 +3622,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				}, &st::menuIconForward);
 				Ayu::Tasks::AddTaskAction(
 					_menu,
-					&session(),
+					session,
 					getSelectedForwardItems());
 			}
 			if (selectedState.count > 0 && selectedState.canDeleteCount == selectedState.count) {
@@ -3940,7 +3940,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				}, &st::menuIconForward);
 				Ayu::Tasks::AddTaskAction(
 					_menu,
-					&session(),
+					session,
 					getSelectedForwardItems());
 			}
 			if (selectedState.count > 0 && selectedState.count == selectedState.canDeleteCount) {
