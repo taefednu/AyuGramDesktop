@@ -1998,6 +1998,9 @@ win_mac:
     git fetch --depth=1 origin """ + walletEngineRevision + """
     git checkout FETCH_HEAD
     git apply ../patches/wallet-engine.patch
+win:
+    # crates.io yanked the serde it pins, so cargo can no longer resolve it.
+    python -c "import pathlib;f=pathlib.Path('Cargo.toml');s=f.read_bytes();assert b'\"=1.0.229\"' in s;f.write_bytes(s.replace(b'\"=1.0.229\"',b'\"=1.0.230\"'))"
 """)
 
 tinyasrRevision = 'e034289132667fa8e87dd8d474a4dc59d447b2dc'
