@@ -1,0 +1,76 @@
+# Packs the cached, already built libraries and tools so a local Windows
+# build can start from them instead of preparing everything for hours.
+name: Export libraries
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  REPO_DIR: AyuGramDesktop
+
+jobs:
+  export:
+    name: Export libraries
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Prepare directories
+        shell: cmd
+        run: |
+          mkdir %USERPROFILE%\TBuild\Libraries\win64
+          mklink /d %GITHUB_WORKSPACE%\TBuild %USERPROFILE%\TBuild
+          echo TBUILD=%GITHUB_WORKSPACE%\TBuild>>%GITHUB_ENV%
+          echo LIBS=%GITHUB_WORKSPACE%\TBuild\Libraries\win64>>%GITHUB_ENV%
+
+      - name: Clone
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          path: TBuild/${{ env.REPO_DIR }}
+
+      - name: Read cache key
+        shell: bash
+        run: |
+          SRC="$TBUILD/$REPO_DIR"
+          SDK="$(sed -nE 's/.*\*\*([0-9.]+)\*\* SDK version.*/\1/p' "$SRC/docs/building-win.md")"
+          HASH="$( { cat "$SRC/Telegram/build/prepare/prepare.py"; echo "$SDK"; } | sha256sum | cut -c1-16)"
+          echo "LIBS_HASH=$HASH" >> "$GITHUB_ENV"
+
+      - name: Restore tools
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: tools-${{ env.LIBS_HASH }}-none
+          restore-keys: |
+            tools-${{ env.LIBS_HASH }}-
+            tools-
+          fail-on-cache-miss: true
+
+      - name: Restore libraries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ env.LIBS }}
+          key: libs-${{ env.LIBS_HASH }}-none
+          restore-keys: |
+            libs-${{ env.LIBS_HASH }}-
+            libs-
+          fail-on-cache-miss: true
+
+      - name: Pack
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          & "C:\Program Files\7-Zip\7z.exe" a -t7z -mx=5 -mmt=on -v1900m out\TBuild-libs.7z "$env:USERPROFILE\TBuild\Libraries" "$env:USERPROFILE\TBuild\ThirdParty" | Select-Object -Last 5
+          Get-ChildItem out | Format-Table Name, Length
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: TBuild-libs-win64
+          path: out/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
