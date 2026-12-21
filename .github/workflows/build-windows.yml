@@ -40,8 +40,17 @@ jobs:
           $before = (Get-PSDrive C).Free / 1GB
           Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
           Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "C:\ProgramData\DockerDesktop", "C:\Program Files\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\MySQL", "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\selenium", "C:\SeleniumWebDrivers", "C:\Program Files\R" -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-Item C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_* -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_*, C:\hostedtoolcache\windows\CodeQL -Recurse -Force -ErrorAction SilentlyContinue
+          # The final link of AyuGram.exe needs many GB on top of the objects.
+          Remove-Item "C:\Program Files (x86)\Android", "C:\Strawberry", "C:\tools", "C:\Julia*", "C:\Program Files\Microsoft SQL Server", "C:\Program Files (x86)\Microsoft SQL Server", "C:\Program Files\Microsoft Service Fabric", "C:\Program Files\Microsoft SDKs\Azure", "C:\Program Files (x86)\Microsoft SDKs\Azure", "C:\Program Files\Azure Cosmos DB Emulator", "C:\Program Files\Google\Chrome", "C:\Program Files\Mozilla Firefox", "C:\Program Files\Haskell*", "C:\Program Files\Amazon", "C:\Program Files\Unity Hub", "C:\Users\runneradmin\.dotnet", "C:\Users\runneradmin\AppData\Local\Android" -Recurse -Force -ErrorAction SilentlyContinue
           Write-Host ('{0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='FreeGB';e={[math]::Round($_.Free / 1GB, 1)}}, @{n='UsedGB';e={[math]::Round($_.Used / 1GB, 1)}}
+          # Linker and compiler temp files go to the emptier drive, if the runner has one.
+          if ((Test-Path D:\) -and ((Get-PSDrive D).Free -gt 10GB)) {
+            New-Item -ItemType Directory -Force D:\tmp | Out-Null
+            "TMP=D:\tmp" >> $env:GITHUB_ENV
+            "TEMP=D:\tmp" >> $env:GITHUB_ENV
+          }
           exit 0
 
       - name: Prepare directories
@@ -164,6 +173,11 @@ jobs:
       - name: Build AyuGram
         if: ${{ !inputs.only_libs }}
         run: cmake --build %TBUILD%\%REPO_DIR%\out --config Release --target Telegram --parallel
+
+      - name: Show free disk space
+        if: always()
+        shell: pwsh
+        run: Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='FreeGB';e={[math]::Round($_.Free / 1GB, 1)}}
 
       - name: Collect result
         if: ${{ !inputs.only_libs }}
