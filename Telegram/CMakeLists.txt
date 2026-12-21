@@ -3153,6 +3153,9 @@ if (WIN32)
     #     $<IF:${release},"Appending compatibility manifest.","Finalizing build.">
     # )
 
+    # Static Qt6Network uses QDnsLookup (DnsQuery_W and friends), which lives in Dnsapi.
+    target_link_libraries(Telegram PRIVATE Dnsapi)
+
     if (DESKTOP_APP_WIN7_BASELINE)
         target_link_libraries(Telegram PRIVATE desktop-app::win_directx_helper)
         # ANGLE loads d3dcompiler_47.dll from modules folder next to exe.
